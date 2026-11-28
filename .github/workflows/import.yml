@@ -1,0 +1,54 @@
+name: Publish app
+on:
+  push:
+    paths: ['.github/workflows/import.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download, check and unpack
+        run: |
+          mkdir -p site/icons && cd site
+          curl -sSL "https://script.google.com/macros/s/AKfycbzPy73ZwPfk3MZ3q2JtG51rV-dx_71QPTAlKK2VPLw6viTV45K1ZEdg2wMBjgNKx3rx/exec?bundle=pwa" -o ../bundle.json
+          python3 - <<'PY'
+          import json, hashlib
+          b = json.load(open('../bundle.json'))
+          want = {
+            'index': '9159974a2e1a2b96da35d54b89b06332368fa35dbd215f1128b046803ee3eba3',
+            'manifest': '47d97181c94c6b324a869e678b3eced0d84bc0c7909d970c596fd254f1ca3067',
+            'sw': '3994149c0460a80165feff296d6c2da9f24fa06f1abf70751a4a71d9af828fe3',
+            'svg': 'bdd90a6415d7b78f9e96f0d9cd54f6ee8c15002ac5bb92569c3dd867edee443f',
+          }
+          for k, v in want.items():
+              assert hashlib.sha256(b[k].encode()).hexdigest() == v, k
+          for k, path in [('index', 'index.html'), ('manifest', 'manifest.json'), ('sw', 'sw.js'), ('svg', 'icons/icon.svg')]:
+              with open(path, 'w', newline='') as f:
+                  f.write(b[k])
+          PY
+          sudo apt-get install -y librsvg2-bin > /dev/null
+          rsvg-convert -w 192 -h 192 icons/icon.svg -o icons/icon-192.png
+          rsvg-convert -w 512 -h 512 icons/icon.svg -o icons/icon-512.png
+          cp icons/icon-512.png icons/maskable-512.png
+          rsvg-convert -w 180 -h 180 icons/icon.svg -o icons/apple-touch-icon.png
+          touch .nojekyll
+          ls -R
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
